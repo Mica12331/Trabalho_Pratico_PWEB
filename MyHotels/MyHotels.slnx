@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="MyHotels.API/MyHotels.API.csproj" />
+  <Project Path="MyHotels.Gestao/MyHotels.Gestao.csproj" />
+  <Project Path="MyHotels.RCL/MyHotels.RCL.csproj" />
+  <Project Path="MyHotels.Web/MyHotels.Web.csproj" />
+  <Project Path="MyHotels.Hybrid/MyHotels.Hybrid.csproj" Id="5b1b5ccf-5223-43f7-acaa-a820b839cb2f">
+    <Deploy Solution="Debug|*" />
+  </Project>
+</Solution>

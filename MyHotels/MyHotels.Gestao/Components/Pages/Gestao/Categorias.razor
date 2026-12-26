@@ -1,0 +1,133 @@
+@page "/gestao/categorias"
+@attribute [Authorize(Roles = "Administrador,Funcionario")]
+@rendermode InteractiveServer
+@inject ApplicationDbContext Db
+
+<h3>Gestão de Categorias</h3>
+
+@if (!string.IsNullOrEmpty(mensagem))
+{
+    <div class="alert alert-info">@mensagem</div>
+}
+
+<div class="card mb-4 p-3">
+    <h5>@(emEdicao.Id == 0 ? "Nova Categoria" : $"Editar: {emEdicao.Nome}")</h5>
+    <EditForm Model="emEdicao" OnValidSubmit="GuardarAsync">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+        <div class="row g-2">
+            <div class="col-md-4">
+                <label class="form-label">Nome</label>
+                <InputText class="form-control" @bind-Value="emEdicao.Nome" />
+            </div>
+            <div class="col-md-5">
+                <label class="form-label">Descrição</label>
+                <InputText class="form-control" @bind-Value="emEdicao.Descricao" />
+            </div>
+            <div class="col-md-3 d-flex align-items-end">
+                <div class="form-check">
+                    <InputCheckbox class="form-check-input" @bind-Value="emEdicao.Ativa" id="catAtiva" />
+                    <label class="form-check-label" for="catAtiva">Ativa</label>
+                </div>
+            </div>
+        </div>
+        <div class="mt-3">
+            <button type="submit" class="btn btn-primary">Guardar</button>
+            @if (emEdicao.Id != 0)
+            {
+                <button type="button" class="btn btn-secondary ms-2" @onclick="Cancelar">Cancelar</button>
+            }
+        </div>
+    </EditForm>
+</div>
+
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>Nome</th>
+            <th>Descrição</th>
+            <th>Estado</th>
+            <th>Ações</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var c in lista)
+        {
+            <tr>
+                <td>@c.Nome</td>
+                <td>@c.Descricao</td>
+                <td>@(c.Ativa ? "Ativa" : "Inativa")</td>
+                <td>
+                    <button class="btn btn-sm btn-outline-primary" @onclick="() => Editar(c)">Editar</button>
+                    <button class="btn btn-sm btn-outline-warning" @onclick="() => AlternarEstadoAsync(c)">
+                        @(c.Ativa ? "Inativar" : "Ativa")
+                    </button>
+                    <button class="btn btn-sm btn-outline-danger" @onclick="() => ApagarAsync(c.Id)">Apagar</button>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<Categoria> lista = new();
+    private Categoria emEdicao = new();
+    private string? mensagem;
+
+    protected override async Task OnInitializedAsync() => await CarregarAsync();
+
+    private async Task CarregarAsync()
+        => lista = await Db.Categorias.OrderBy(c => c.Nome).ToListAsync();
+
+    private async Task GuardarAsync()
+    {
+        if (emEdicao.Id == 0)
+            Db.Categorias.Add(emEdicao);
+        else
+            Db.Categorias.Update(emEdicao);
+
+        await Db.SaveChangesAsync();
+        mensagem = "Categoria guardada com sucesso.";
+        emEdicao = new();
+        await CarregarAsync();
+    }
+
+    private void Editar(Categoria c)
+    {
+        emEdicao = new Categoria
+        {
+            Id = c.Id,
+            Nome = c.Nome,
+            Descricao = c.Descricao,
+            Ativa = c.Ativa
+        };
+        mensagem = null;
+    }
+
+    private void Cancelar() => emEdicao = new();
+
+    private async Task AlternarEstadoAsync(Categoria c)
+    {
+        c.Ativa = !c.Ativa;
+        await Db.SaveChangesAsync();
+        await CarregarAsync();
+    }
+
+    private async Task ApagarAsync(int id)
+    {
+        bool temAlojamentos = await Db.Alojamentos.AnyAsync(a => a.CategoriaId == id);
+        if (temAlojamentos)
+        {
+            mensagem = "Não é possível apagar: existem alojamentos nesta categoria.";
+            return;
+        }
+        var item = await Db.Categorias.FindAsync(id);
+        if (item != null)
+        {
+            Db.Categorias.Remove(item);
+            await Db.SaveChangesAsync();
+            mensagem = "Categoria apagada.";
+            await CarregarAsync();
+        }
+    }
+}

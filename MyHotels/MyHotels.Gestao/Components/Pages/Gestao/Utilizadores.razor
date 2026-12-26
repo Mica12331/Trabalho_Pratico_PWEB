@@ -1,0 +1,134 @@
+@page "/gestao/utilizadores"
+@attribute [Authorize(Roles = "Administrador,Funcionario")]
+@rendermode InteractiveServer
+@inject UserManager<ApplicationUser> UserManager
+@inject AuthenticationStateProvider AuthProvider
+
+<h3>Gestão de Utilizadores</h3>
+
+@if (!string.IsNullOrEmpty(mensagem))
+{
+    <div class="alert alert-info">@mensagem</div>
+}
+
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>Nome</th>
+            <th>Email</th>
+            <th>Perfil</th>
+            <th>Estado</th>
+            <th>Ações</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var u in utilizadores)
+        {
+            bool souEu = u.Utilizador.Id == meuUserId;
+
+            <tr>
+                <td>@u.Utilizador.Nome @u.Utilizador.Apelido</td>
+                <td>@u.Utilizador.Email</td>
+                <td>@string.Join(", ", u.Roles)</td>
+                <td>@u.Utilizador.Estado</td>
+                <td class="d-flex flex-wrap gap-1">
+                    @if (!souEu)
+                    {
+                        <button class="btn btn-sm btn-outline-warning" @onclick="() => AlternarEstadoAsync(u.Utilizador)">
+                            @(u.Utilizador.Estado == "Activo" ? "Inativar" : "Ativar")
+                        </button>
+
+                        @* Só o Administrador pode atribuir/retirar o perfil Funcionário *@
+                        @if (souAdmin && !u.Roles.Contains("Administrador"))
+                        {
+                            @if (u.Roles.Contains("Funcionario"))
+                            {
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => RemoverFuncionarioAsync(u.Utilizador)">
+                                    Retirar Funcionário
+                                </button>
+                            }
+                            else
+                            {
+                                <button class="btn btn-sm btn-outline-primary" @onclick="() => TornarFuncionarioAsync(u.Utilizador)">
+                                    Tornar Funcionário
+                                </button>
+                            }
+                        }
+                    }
+                    else
+                    {
+                        <span class="text-muted">(Tu próprio)</span>
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<UtilizadorView> utilizadores = new();
+    private string? meuUserId;
+    private bool souAdmin;
+    private string? mensagem;
+
+    private class UtilizadorView
+    {
+        public ApplicationUser Utilizador { get; set; } = default!;
+        public IList<string> Roles { get; set; } = new List<string>();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthProvider.GetAuthenticationStateAsync();
+        var userPrincipal = auth.User;
+        souAdmin = userPrincipal.IsInRole("Administrador");
+
+        var atual = await UserManager.GetUserAsync(userPrincipal);
+        meuUserId = atual?.Id;
+
+        await CarregarAsync();
+    }
+
+    private async Task CarregarAsync()
+    {
+        utilizadores.Clear();
+        var todos = UserManager.Users.OrderBy(u => u.Email).ToList();
+
+        foreach (var u in todos)
+        {
+            var roles = await UserManager.GetRolesAsync(u);
+            utilizadores.Add(new UtilizadorView { Utilizador = u, Roles = roles });
+        }
+    }
+
+    private async Task AlternarEstadoAsync(ApplicationUser u)
+    {
+        if (u.Id == meuUserId)
+        {
+            mensagem = "Não podes desativar o teu próprio utilizador.";
+            return;
+        }
+
+        u.Estado = u.Estado == "Activo" ? "Pendente" : "Activo";
+        await UserManager.UpdateAsync(u);
+        mensagem = $"Estado de {u.Email} alterado para {u.Estado}.";
+    }
+
+    private async Task TornarFuncionarioAsync(ApplicationUser u)
+    {
+        if (!souAdmin) return;
+        await UserManager.AddToRoleAsync(u, "Funcionario");
+        u.Estado = "Activo";
+        await UserManager.UpdateAsync(u);
+        mensagem = $"{u.Email} agora tem perfil de Funcionário.";
+        await CarregarAsync();
+    }
+
+    private async Task RemoverFuncionarioAsync(ApplicationUser u)
+    {
+        if (!souAdmin) return;
+        await UserManager.RemoveFromRoleAsync(u, "Funcionario");
+        mensagem = $"Perfil de Funcionário retirado a {u.Email}.";
+        await CarregarAsync();
+    }
+}

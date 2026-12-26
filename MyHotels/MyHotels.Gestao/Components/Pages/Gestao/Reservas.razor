@@ -1,0 +1,172 @@
+@page "/gestao/reservas"
+@attribute [Authorize(Roles = "Administrador,Funcionario")]
+@rendermode InteractiveServer
+@inject ApplicationDbContext Db
+
+<h3>Gestão de Reservas</h3>
+
+@if (!string.IsNullOrEmpty(mensagem))
+{
+    <div class="alert alert-info">@mensagem</div>
+}
+
+<!-- Filtros simples -->
+<div class="row g-2 mb-3">
+    <div class="col-md-4">
+        <select class="form-select" @bind="filtroEstado" @bind:after="CarregarAsync">
+            <option value="">Todos os Estados</option>
+            <option value="Pendente">Pendente</option>
+            <option value="Confirmada">Confirmada</option>
+            <option value="Rejeitada">Rejeitada</option>
+            <option value="Expedida">Expedida</option>
+        </select>
+    </div>
+    <div class="col-md-4">
+        <select class="form-select" @bind="filtroHotelId" @bind:after="CarregarAsync">
+            <option value="0">Todos os Hotéis</option>
+            @foreach (var h in hoteis)
+            {
+                <option value="@h.Id">@h.Nome</option>
+            }
+        </select>
+    </div>
+</div>
+
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>#</th>
+            <th>Cliente</th>
+            <th>Hotel</th>
+            <th>Check-In / Out</th>
+            <th>Alojamentos</th>
+            <th>Total</th>
+            <th>Pagamento</th>
+            <th>Estado</th>
+            <th>Ações</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var r in reservas)
+        {
+            <tr>
+                <td>@r.Id</td>
+                <td>@r.Cliente?.Nome @r.Cliente?.Apelido (@r.Cliente?.Email)</td>
+                <td>@r.Hotel?.Nome</td>
+                <td>@r.CheckIn.ToString("dd/MM/yyyy") - @r.CheckOut.ToString("dd/MM/yyyy")</td>
+                <td>
+                    @foreach (var item in r.Itens)
+                    {
+                        <div>@item.Quantidade x @item.Alojamento?.Nome</div>
+                    }
+                </td>
+                <td>@r.ValorTotal.ToString("0.00") €</td>
+                <td>@(r.Pago ? "Pago" : "Por Pagar")</td>
+                <td><strong>@r.Estado</strong></td>
+                <td class="d-flex flex-wrap gap-1">
+                    @if (!r.Pago)
+                    {
+                        <button class="btn btn-sm btn-outline-success" @onclick="() => SimularPagamentoAsync(r)">Simular Pagamento</button>
+                    }
+                    @if (r.Estado == "Pendente")
+                    {
+                        <button class="btn btn-sm btn-primary" @onclick="() => ConfirmarAsync(r)">Confirmar</button>
+                        <button class="btn btn-sm btn-danger" @onclick="() => RejeitarAsync(r)">Rejeitar</button>
+                    }
+                    @if (r.Estado == "Confirmada")
+                    {
+                        <button class="btn btn-sm btn-info" @onclick="() => ExpedirDocumentosAsync(r)">Expedir Docs</button>
+                        <button class="btn btn-sm btn-outline-danger" @onclick="() => RejeitarAsync(r)">Rejeitar</button>
+                    }
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<Reserva> reservas = new();
+    private List<Hotel> hoteis = new();
+    private string filtroEstado = "";
+    private int filtroHotelId = 0;
+    private string? mensagem;
+
+    protected override async Task OnInitializedAsync()
+    {
+        hoteis = await Db.Hoteis.OrderBy(h => h.Nome).ToListAsync();
+        await CarregarAsync();
+    }
+
+    private async Task CarregarAsync()
+    {
+        var query = Db.Reservas
+            .Include(r => r.Cliente)
+            .Include(r => r.Hotel)
+            .Include(r => r.Itens)
+                .ThenInclude(i => i.Alojamento)
+            .AsQueryable();
+
+        if (!string.IsNullOrEmpty(filtroEstado))
+            query = query.Where(r => r.Estado == filtroEstado);
+
+        if (filtroHotelId > 0)
+            query = query.Where(r => r.HotelId == filtroHotelId);
+
+        reservas = await query.OrderByDescending(r => r.DataReserva).ToListAsync();
+    }
+
+    private async Task SimularPagamentoAsync(Reserva r)
+    {
+        r.Pago = true;
+        await Db.SaveChangesAsync();
+        mensagem = $"Pagamento da reserva #{r.Id} registado.";
+    }
+
+    private async Task ConfirmarAsync(Reserva r)
+    {
+        // Verificar se há stock suficiente antes de confirmar
+        foreach (var item in r.Itens)
+        {
+            if (item.Alojamento != null && item.Alojamento.StockDisponivel < item.Quantidade)
+            {
+                mensagem = $"Stock insuficiente para {item.Alojamento.Nome}.";
+                return;
+            }
+        }
+
+        // Descontar o stock de cada alojamento reservado
+        foreach (var item in r.Itens)
+        {
+            if (item.Alojamento != null)
+                item.Alojamento.StockDisponivel -= item.Quantidade;
+        }
+
+        r.Estado = "Confirmada";
+        await Db.SaveChangesAsync();
+        mensagem = $"Reserva #{r.Id} confirmada e stocks atualizados.";
+    }
+
+    private async Task RejeitarAsync(Reserva r)
+    {
+        // Se já estava confirmada, devolve o stock ao alojamento
+        if (r.Estado == "Confirmada")
+        {
+            foreach (var item in r.Itens)
+            {
+                if (item.Alojamento != null)
+                    item.Alojamento.StockDisponivel += item.Quantidade;
+            }
+        }
+
+        r.Estado = "Rejeitada";
+        await Db.SaveChangesAsync();
+        mensagem = $"Reserva #{r.Id} rejeitada.";
+    }
+
+    private async Task ExpedirDocumentosAsync(Reserva r)
+    {
+        r.Estado = "Expedida";
+        await Db.SaveChangesAsync();
+        mensagem = $"Documentos de reserva #{r.Id} expedidos ao cliente (simulado).";
+    }
+}

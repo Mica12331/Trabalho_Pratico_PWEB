@@ -1,0 +1,309 @@
+@page "/gestao/alojamentos"
+@attribute [Authorize(Roles = "Administrador,Funcionario")]
+@rendermode InteractiveServer
+@inject ApplicationDbContext Db
+
+<h3>Gestão de Alojamentos</h3>
+
+@if (!string.IsNullOrEmpty(mensagem))
+{
+    <div class="alert alert-info">@mensagem</div>
+}
+
+<div class="card mb-4 p-3">
+    <h5>@(emEdicao.Id == 0 ? "Novo Alojamento" : $"Editar: {emEdicao.Nome}")</h5>
+    <EditForm Model="emEdicao" OnValidSubmit="GuardarAsync">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+        <div class="row g-2">
+            <div class="col-md-4">
+                <label class="form-label">Nome</label>
+                <InputText class="form-control" @bind-Value="emEdicao.Nome" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Hotel / Aparthotel</label>
+                <InputSelect class="form-select" @bind-Value="emEdicao.HotelId">
+                    <option value="0">-- Selecionar --</option>
+                    @foreach (var h in hoteis)
+                    {
+                        <option value="@h.Id">@h.Nome</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Categoria</label>
+                <InputSelect class="form-select" @bind-Value="emEdicao.CategoriaId">
+                    <option value="0">-- Selecionar --</option>
+                    @foreach (var c in categorias)
+                    {
+                        <option value="@c.Id">@c.Nome</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Preço/Noite (€)</label>
+                <InputNumber class="form-control" @bind-Value="emEdicao.PrecoPorNoite" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Capacidade</label>
+                <InputNumber class="form-control" @bind-Value="emEdicao.CapacidadePessoas" min="1" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Stock</label>
+                <InputNumber class="form-control" @bind-Value="emEdicao.StockDisponivel" min="0" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Características (ex: Wi-Fi, AC, Vista Mar)</label>
+                <InputText class="form-control" @bind-Value="emEdicao.Caracteristicas" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Descrição</label>
+                <InputText class="form-control" @bind-Value="emEdicao.Descricao" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">URL Imagem (opcional)</label>
+                <InputText class="form-control" @bind-Value="emEdicao.ImagemUrl" />
+            </div>
+            <div class="col-md-2 d-flex flex-column justify-content-end">
+                <div class="form-check">
+                    <InputCheckbox class="form-check-input" @bind-Value="emEdicao.Visivel" id="visivel" />
+                    <label class="form-check-label" for="visivel">Visível</label>
+                </div>
+                <div class="form-check">
+                    <InputCheckbox class="form-check-input" @bind-Value="emEdicao.DisponivelParaReserva" id="reservavel" />
+                    <label class="form-check-label" for="reservavel">Reservável</label>
+                </div>
+            </div>
+        </div>
+        <div class="mt-3">
+            <button type="submit" class="btn btn-primary">Guardar</button>
+            @if (emEdicao.Id != 0)
+            {
+                <button type="button" class="btn btn-secondary ms-2" @onclick="Cancelar">Cancelar</button>
+            }
+        </div>
+    </EditForm>
+</div>
+
+<!-- Filtros e Ordenação -->
+<div class="row g-2 mb-3">
+    <div class="col-md-3">
+        <select class="form-select" @bind="filtroHotelId" @bind:after="AplicarFiltrosAsync">
+            <option value="0">Todos os Hotéis</option>
+            @foreach (var h in hoteis)
+            {
+                <option value="@h.Id">@h.Nome</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-3">
+        <select class="form-select" @bind="filtroCategoriaId" @bind:after="AplicarFiltrosAsync">
+            <option value="0">Todas as Categorias</option>
+            @foreach (var c in categorias)
+            {
+                <option value="@c.Id">@c.Nome</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-3">
+        <select class="form-select" @bind="filtroReservavel" @bind:after="AplicarFiltrosAsync">
+            <option value="">Todos (Reserváveis e Listagem)</option>
+            <option value="true">Apenas Reserváveis</option>
+            <option value="false">Apenas Listagem (Não reserváveis)</option>
+        </select>
+    </div>
+    <div class="col-md-3">
+        <select class="form-select" @bind="ordenacao" @bind:after="AplicarFiltrosAsync">
+            <option value="nome">Ordenar: Nome</option>
+            <option value="preco_asc">Ordenar: Preço (menor)</option>
+            <option value="preco_desc">Ordenar: Preço (maior)</option>
+            <option value="stock">Ordenar: Stock</option>
+        </select>
+    </div>
+</div>
+
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>Nome</th>
+            <th>Hotel</th>
+            <th>Categoria</th>
+            <th>Preço</th>
+            <th>Stock</th>
+            <th>Visível</th>
+            <th>Modo</th>
+            <th>Ações</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var a in listaPaginada)
+        {
+            <tr>
+                <td>@a.Nome</td>
+                <td>@a.Hotel?.Nome</td>
+                <td>@a.Categoria?.Nome</td>
+                <td>@a.PrecoPorNoite.ToString("0.00") €</td>
+                <td>@a.StockDisponivel</td>
+                <td>@(a.Visivel ? "Sim" : "Não")</td>
+                <td>@(a.DisponivelParaReserva ? "Reservável" : "Só Listagem")</td>
+                <td>
+                    <button class="btn btn-sm btn-outline-primary" @onclick="() => Editar(a)">Editar</button>
+                    <button class="btn btn-sm btn-outline-warning" @onclick="() => AlternarVisivelAsync(a)">
+                        @(a.Visivel ? "Ocultar" : "Mostrar")
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => AlternarReservavelAsync(a)">
+                        @(a.DisponivelParaReserva ? "Só Listagem" : "Permitir Reserva")
+                    </button>
+                    <button class="btn btn-sm btn-outline-danger" @onclick="() => ApagarAsync(a.Id)">Apagar</button>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<div class="d-flex gap-2 align-items-center">
+    <button class="btn btn-sm btn-outline-dark" disabled="@(pagina <= 1)" @onclick="() => MudarPagina(-1)">Anterior</button>
+    <span>Página @pagina de @totalPaginas</span>
+    <button class="btn btn-sm btn-outline-dark" disabled="@(pagina >= totalPaginas)" @onclick="() => MudarPagina(1)">Seguinte</button>
+</div>
+
+@code {
+    private List<Alojamento> lista = new();
+    private List<Alojamento> listaPaginada = new();
+    private List<Hotel> hoteis = new();
+    private List<Categoria> categorias = new();
+    private Alojamento emEdicao = new();
+    private string? mensagem;
+
+    private int filtroHotelId = 0;
+    private int filtroCategoriaId = 0;
+    private string filtroReservavel = "";
+    private string ordenacao = "nome";
+    private int pagina = 1;
+    private int totalPaginas = 1;
+    private const int TamanhoPagina = 8;
+
+    protected override async Task OnInitializedAsync()
+    {
+        hoteis = await Db.Hoteis.OrderBy(h => h.Nome).ToListAsync();
+        categorias = await Db.Categorias.OrderBy(c => c.Nome).ToListAsync();
+        await AplicarFiltrosAsync();
+    }
+
+    private async Task AplicarFiltrosAsync()
+    {
+        var query = Db.Alojamentos
+            .Include(a => a.Hotel)
+            .Include(a => a.Categoria)
+            .AsQueryable();
+
+        if (filtroHotelId > 0)
+            query = query.Where(a => a.HotelId == filtroHotelId);
+
+        if (filtroCategoriaId > 0)
+            query = query.Where(a => a.CategoriaId == filtroCategoriaId);
+
+        if (filtroReservavel == "true")
+            query = query.Where(a => a.DisponivelParaReserva == true);
+        else if (filtroReservavel == "false")
+            query = query.Where(a => a.DisponivelParaReserva == false);
+
+        query = ordenacao switch
+        {
+            "preco_asc" => query.OrderBy(a => a.PrecoPorNoite),
+            "preco_desc" => query.OrderByDescending(a => a.PrecoPorNoite),
+            "stock" => query.OrderBy(a => a.StockDisponivel),
+            _ => query.OrderBy(a => a.Nome)
+        };
+
+        lista = await query.ToListAsync();
+        pagina = 1;
+        AtualizarPaginacao();
+    }
+
+    private void AtualizarPaginacao()
+    {
+        totalPaginas = Math.Max(1, (int)Math.Ceiling(lista.Count / (double)TamanhoPagina));
+        listaPaginada = lista.Skip((pagina - 1) * TamanhoPagina).Take(TamanhoPagina).ToList();
+    }
+
+    private void MudarPagina(int delta)
+    {
+        pagina = Math.Clamp(pagina + delta, 1, totalPaginas);
+        AtualizarPaginacao();
+    }
+
+    private async Task GuardarAsync()
+    {
+        if (emEdicao.HotelId == 0 || emEdicao.CategoriaId == 0)
+        {
+            mensagem = "Seleciona um Hotel e uma Categoria.";
+            return;
+        }
+
+        if (emEdicao.Id == 0)
+            Db.Alojamentos.Add(emEdicao);
+        else
+            Db.Alojamentos.Update(emEdicao);
+
+        await Db.SaveChangesAsync();
+        mensagem = "Alojamento guardado com sucesso.";
+        emEdicao = new();
+        await AplicarFiltrosAsync();
+    }
+
+    private void Editar(Alojamento a)
+    {
+        emEdicao = new Alojamento
+        {
+            Id = a.Id,
+            Nome = a.Nome,
+            Descricao = a.Descricao,
+            Caracteristicas = a.Caracteristicas,
+            PrecoPorNoite = a.PrecoPorNoite,
+            CapacidadePessoas = a.CapacidadePessoas,
+            StockDisponivel = a.StockDisponivel,
+            ImagemUrl = a.ImagemUrl,
+            Visivel = a.Visivel,
+            DisponivelParaReserva = a.DisponivelParaReserva,
+            HotelId = a.HotelId,
+            CategoriaId = a.CategoriaId
+        };
+        mensagem = null;
+    }
+
+    private void Cancelar() => emEdicao = new();
+
+    private async Task AlternarVisivelAsync(Alojamento a)
+    {
+        a.Visivel = !a.Visivel;
+        await Db.SaveChangesAsync();
+        await AplicarFiltrosAsync();
+    }
+
+    private async Task AlternarReservavelAsync(Alojamento a)
+    {
+        a.DisponivelParaReserva = !a.DisponivelParaReserva;
+        await Db.SaveChangesAsync();
+        await AplicarFiltrosAsync();
+    }
+
+    private async Task ApagarAsync(int id)
+    {
+        bool temReservas = await Db.ItensReserva.AnyAsync(i => i.AlojamentoId == id);
+        if (temReservas)
+        {
+            mensagem = "Não é possível apagar fisicamente: este alojamento já tem reservas.";
+            return;
+        }
+
+        var item = await Db.Alojamentos.FindAsync(id);
+        if (item != null)
+        {
+            Db.Alojamentos.Remove(item);
+            await Db.SaveChangesAsync();
+            mensagem = "Alojamento apagado.";
+            await AplicarFiltrosAsync();
+        }
+    }
+}
